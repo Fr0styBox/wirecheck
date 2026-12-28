@@ -1375,3 +1375,27 @@ def test_wc104_databricks_near_misses_still_report(repo, code):
     repo.write({"app/nb.py": code})
     symbols = {f.symbol for f in findings_for(repo.check(), "WC104")}
     assert "spark" in symbols
+
+
+@pytest.mark.parametrize("marker", ["Snakefile", "workflow/Snakefile", "rules/plot.smk"])
+def test_wc104_silent_for_snakemake_when_project_has_snakemake_file(repo, marker):
+    repo.write(
+        {
+            marker: "rule all:\n    input: 'result.txt'\n",
+            "scripts/plot.py": "print(snakemake.input[0])\n",
+        }
+    )
+    assert not findings_for(repo.check(), "WC104")
+
+
+def test_wc104_silent_for_snakemake_with_an_existing_snakefile(repo):
+    repo.write({"Snakefile": "rule all:\n    input: 'result.txt'\n"}).commit("snakefile")
+    repo.write({"scripts/plot.py": "print(snakemake.input[0])\n"})
+    assert not findings_for(repo.check(), "WC104")
+
+
+@pytest.mark.parametrize("marker", ["Snakefile.txt", "rules/plot.smk.bak", "rules/snakefile"])
+def test_wc104_reports_snakemake_without_snakefile_or_smk(repo, marker):
+    repo.write({marker: "not a Snakemake file\n", "scripts/plot.py": "print(snakemake.input[0])\n"})
+    (f,) = findings_for(repo.check(), "WC104")
+    assert f.symbol == "snakemake"

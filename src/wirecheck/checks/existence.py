@@ -11,6 +11,7 @@ from pathlib import PurePosixPath
 
 from ..deps import _NEWER_STDLIB
 from ..gitdiff import ChangeSet, decode_source, decode_text
+from ..index import list_files
 from ..model import Finding, HiddenUse, ImportRef, Module, NameUse, Severity
 from . import CheckContext, bound_spec, close_matches, did_you_mean, finding, signature_hint
 
@@ -704,9 +705,20 @@ def _is_databricks_notebook(ctx: CheckContext, m: Module) -> bool:
     return first_line == "# Databricks notebook source"
 
 
+def _has_snakemake_file(ctx: CheckContext) -> bool:
+    """Whether the project has a Snakefile or a ``*.smk`` file."""
+    index = ctx.index
+    if index.staged_tree is not None:
+        paths = index.staged_tree.blobs
+    else:
+        paths = list_files(index.root, ctx.config)
+    return any(PurePosixPath(p).name == "Snakefile" or p.endswith(".smk") for p in paths)
+
+
 def undefined_names(ctx: CheckContext) -> Iterator[Finding]:
     """WC104: names read in new code that no scope visible from the line binds."""
     all_names: set[str] | None = None
+    has_snakemake_file: bool | None = None
     for m in ctx.changed_modules():
         if m.has_star_import or {"globals", "locals", "exec", "vars", "eval"} & m.referenced_names:
             continue
@@ -723,6 +735,11 @@ def undefined_names(ctx: CheckContext) -> Iterator[Finding]:
                 continue
             if (use.name, use.line) in m.nameerror_guarded:
                 continue
+            if use.name == "snakemake":
+                if has_snakemake_file is None:
+                    has_snakemake_file = _has_snakemake_file(ctx)
+                if has_snakemake_file:
+                    continue
             reported.add(use.name)
             if isinstance(use, HiddenUse):
                 yield finding(
