@@ -253,6 +253,42 @@ def unresolved_imports(ctx: CheckContext) -> Iterator[Finding]:
 
 _SETUP_PY_BUILD_PACKAGES = frozenset({"setuptools", "pkg_resources", "wheel"})
 
+# Standard-library modules removed in Python 3.12 and 3.13 (What's New in
+# Python 3.12 / 3.13, including PEP 594). Importing one is still a WC102
+# finding, but the message should say it was removed and name the release.
+_REMOVED_STDLIB: dict[str, tuple[str, str]] = {
+    # Python 3.12
+    "asynchat": ("3.12", "Use `asyncio` instead; `asynchat` has no standard-library replacement."),
+    "asyncore": ("3.12", "Use `asyncio` instead; `asyncore` has no standard-library replacement."),
+    "distutils": (
+        "3.12",
+        "Use `shutil` (for example `shutil.which`) or the `packaging` library instead of `distutils`.",
+    ),
+    "imp": ("3.12", "Use `importlib` instead (`importlib.import_module`, `importlib.util.find_spec`)."),
+    "smtpd": ("3.12", "Use `aiosmtpd` or another maintained SMTP server library instead."),
+    # Python 3.13 (PEP 594 and lib2to3)
+    "aifc": ("3.13", "Use `wave` for uncompressed audio or a maintained third-party audio library."),
+    "audioop": ("3.13", "Use the `audioop-lts` package or a maintained audio-processing library."),
+    "cgi": ("3.13", "Use `urllib.parse`, `email`, `html` or the `http.server` helpers instead."),
+    "cgitb": ("3.13", "Use `traceback` or the `http.server` error handling instead."),
+    "chunk": ("3.13", "Use `struct` or a maintained IFF chunk parser instead."),
+    "crypt": ("3.13", "Use `hashlib` / `hmac` or the `passlib` / `bcrypt` libraries instead."),
+    "imghdr": ("3.13", "Use the `filetype` or `Pillow` library instead."),
+    "lib2to3": ("3.13", "Use `ast` or a maintained refactoring library instead."),
+    "mailcap": ("3.13", "Use `mimetypes` or a maintained MIME helper instead."),
+    "msilib": ("3.13", "There is no standard-library replacement; use the Windows Installer APIs directly."),
+    "nis": ("3.13", "There is no standard-library replacement; use the system's NIS tools directly."),
+    "nntplib": ("3.13", "Use a maintained NNTP client library instead."),
+    "ossaudiodev": ("3.13", "Use `sounddevice` or the system's ALSA/PulseAudio bindings instead."),
+    "pipes": ("3.13", "Use `subprocess` (with `shlex`) instead."),
+    "sndhdr": ("3.13", "Use a maintained audio metadata library instead."),
+    "spwd": ("3.13", "Use `python-pam` or the system's PAM bindings instead."),
+    "sunau": ("3.13", "Use a maintained audio library instead."),
+    "telnetlib": ("3.13", "Use `telnetlib3` or `asyncio` streams instead."),
+    "uu": ("3.13", "Use `base64` / `binascii` instead."),
+    "xdrlib": ("3.13", "Use `struct` or a maintained XDR library instead."),
+}
+
 
 def _tops_imported_before(ctx: CheckContext) -> set[str]:
     """Top-level names that code outside this change already imports (absolute imports only)."""
@@ -306,6 +342,20 @@ def unknown_packages(ctx: CheckContext) -> Iterator[Finding]:
             if kind == "unknown":
                 # A lazy import inside a function, or one in a script, is often an optional extra.
                 relaxed = imp.in_function or not ctx.is_library(m)
+                removed = _REMOVED_STDLIB.get(top)
+                if removed is not None:
+                    version, hint = removed
+                    yield finding(
+                        "WC102",
+                        Severity.WARNING if relaxed else Severity.ERROR,
+                        m,
+                        imp.line,
+                        f"`{top}` was removed from the Python standard library in Python {version} "
+                        "and is not installed or declared as a dependency",
+                        hint,
+                        top,
+                    )
+                    continue
                 yield finding(
                     "WC102",
                     Severity.WARNING if relaxed else Severity.ERROR,

@@ -1,5 +1,7 @@
 """Existence rules WC101–WC105: positives and the near misses that must stay silent."""
 
+import importlib.metadata
+import importlib.util
 import sys
 from textwrap import dedent
 
@@ -229,6 +231,40 @@ def test_wc102_silent_for_stdlib_declared_and_optional(repo):
 def test_wc102_silent_for_sibling_script_module(repo):
     repo.write({"scripts/helper.py": "X = 1\n", "scripts/run.py": "import helper\n"})
     assert not findings_for(repo.check(), "WC102")
+
+
+@pytest.mark.parametrize(
+    ("module", "version", "hint_word"),
+    [
+        ("imp", "3.12", "importlib"),
+        ("asyncore", "3.12", "asyncio"),
+        ("distutils", "3.12", "shutil"),
+        ("distutils", "3.12", "packaging"),
+        ("cgi", "3.13", "urllib.parse"),
+    ],
+)
+def test_wc102_removed_stdlib_module_explains_removal(repo, monkeypatch, module, version, hint_word):
+    # Simulate running on a Python release that no longer ships the module,
+    # regardless of the Python that runs the tests.
+    real_find_spec = importlib.util.find_spec
+    monkeypatch.setattr(
+        importlib.util, "find_spec", lambda name, *a, **k: None if name == module else real_find_spec(name, *a, **k)
+    )
+    real_distributions = importlib.metadata.packages_distributions
+    monkeypatch.setattr(
+        importlib.metadata,
+        "packages_distributions",
+        lambda: {k: v for k, v in real_distributions().items() if k != module},
+    )
+    monkeypatch.setattr(sys, "stdlib_module_names", sys.stdlib_module_names - {module})
+    repo.write({"app/api.py": f"import {module}\n"})
+    (f,) = findings_for(repo.check(), "WC102")
+    assert f.severity.value == "error"
+    assert f.symbol == module
+    assert f"`{module}` was removed from the Python standard library" in f.message
+    assert version in f.message
+    assert "not installed or declared" in f.message
+    assert hint_word in f.hint
 
 
 # WC103 ------------------------------------------------------------------------------
