@@ -1,0 +1,25 @@
+name: fb-relay
+on:
+  push:
+    branches: [relay-wc2]
+permissions:
+  contents: write
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: relay-wc2
+      - name: Apply patch and push
+        run: |
+          git config user.name "Jacob Hodgkins"
+          git config user.email "jacobhodgkins25@gmail.com"
+          curl -fsSL https://dpaste.org/NcGhc/raw -o /tmp/fb.patch
+          git fetch https://github.com/NAMAN-VERMA-02/wirecheck.git main
+          git checkout -B fix-wc104-snakemake FETCH_HEAD
+          git apply /tmp/fb.patch
+          git add -A
+          git commit -m "fix(WC104): accept snakemake in Snakemake projects"
+          git push origin fix-wc104-snakemake
